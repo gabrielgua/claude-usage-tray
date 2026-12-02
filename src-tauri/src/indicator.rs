@@ -74,6 +74,11 @@ impl Service {
 
 	#[zbus(signal)]
 	async fn state_changed(emitter: &SignalEmitter<'_>, state: &str) -> zbus::Result<()>;
+
+	/// The popover was shown (true) or started hiding (false); the extension
+	/// keeps its hover card away while the popover is open.
+	#[zbus(signal)]
+	async fn popover_changed(emitter: &SignalEmitter<'_>, open: bool) -> zbus::Result<()>;
 }
 
 async fn set_external(app: &AppHandle, active: bool) {
@@ -104,4 +109,20 @@ pub async fn emit_state(connection: &zbus::Connection, indicator: &IndicatorStat
 		}
 		Err(error) => log::warn!("signal emitter: {error}"),
 	}
+}
+
+/// Tells the extension whether the popover is open (fire and forget).
+pub fn emit_popover(app: &AppHandle, open: bool) {
+	let connection = app.state::<Arc<AppState>>().dbus.lock().unwrap().clone();
+	let Some(connection) = connection else { return };
+	tauri::async_runtime::spawn(async move {
+		match SignalEmitter::new(&connection, OBJECT_PATH) {
+			Ok(emitter) => {
+				if let Err(error) = Service::popover_changed(&emitter, open).await {
+					log::warn!("PopoverChanged signal failed: {error}");
+				}
+			}
+			Err(error) => log::warn!("signal emitter: {error}"),
+		}
+	});
 }

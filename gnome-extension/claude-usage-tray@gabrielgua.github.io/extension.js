@@ -33,6 +33,7 @@ const AppProxy = Gio.DBusProxy.makeProxyWrapper(`
 		<method name="RegisterIndicator"/>
 		<method name="UnregisterIndicator"/>
 		<signal name="StateChanged"><arg type="s" name="state"/></signal>
+		<signal name="PopoverChanged"><arg type="b" name="open"/></signal>
 	</interface>
 </node>`);
 
@@ -182,7 +183,7 @@ class UsageButton extends PanelMenu.Button {
 			this._hidePeek();
 			return;
 		}
-		if (this.menu.isOpen || this._peekSuppressed)
+		if (this.menu.isOpen || this._peekSuppressed || this._popoverOpen)
 			return;
 		this._peekTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PEEK_DELAY_MS, () => {
 			this._peekTimer = 0;
@@ -231,6 +232,13 @@ class UsageButton extends PanelMenu.Button {
 			return Clutter.EVENT_STOP;
 		}
 		return Clutter.EVENT_PROPAGATE;
+	}
+
+	/** No hover card while the app's popover is open: it shows the same data. */
+	setPopoverOpen(open) {
+		this._popoverOpen = open;
+		if (open)
+			this._hidePeek();
 	}
 
 	setState(state) {
@@ -329,6 +337,8 @@ export default class ClaudeUsageTrayExtension extends Extension {
 			}
 			this._proxy = proxy;
 			this._signalId = proxy.connectSignal('StateChanged', (_proxy, _sender, [json]) => this._applyState(json));
+			this._popoverSignalId = proxy.connectSignal('PopoverChanged', (_proxy, _sender, [open]) =>
+				this._button?.setPopoverOpen(open));
 			proxy.GetStateAsync().then(([json]) => this._applyState(json)).catch(() => {});
 			proxy.RegisterIndicatorAsync().catch(() => {});
 		}, null, Gio.DBusProxyFlags.DO_NOT_AUTO_START);
@@ -348,9 +358,12 @@ export default class ClaudeUsageTrayExtension extends Extension {
 				this._proxy.UnregisterIndicatorAsync().catch(() => {});
 			if (this._signalId)
 				this._proxy.disconnectSignal(this._signalId);
+			if (this._popoverSignalId)
+				this._proxy.disconnectSignal(this._popoverSignalId);
 		}
 		this._proxy = null;
 		this._signalId = null;
+		this._popoverSignalId = null;
 		this._button?.destroy();
 		this._button = null;
 	}

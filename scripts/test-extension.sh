@@ -62,12 +62,23 @@ state=$(gdbus call --session --dest org.gnome.Shell.Extensions --object-path /or
 echo "extension      $state (1 = active)"
 echo "button         $(ev 'b ? [b.visible, b._label.text].join(" | ") : "missing"')"
 shot bar.png
-ev 'b._peek.update(b._state); b._peek.showUnder(b); "ok"' >/dev/null
-sleep 0.5
-echo "hover card     $(ev '[b._peek.visible, b._peek.opacity].join(" | ")')"
+# A virtual pointer gives real hover events.
+ev 'const {Clutter} = imports.gi; globalThis.testPointer = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE); "ok"' >/dev/null
+point() { ev "testPointer.notify_absolute_motion(imports.gi.GLib.get_monotonic_time(), $1); 'ok'" >/dev/null; }
+over='...b.get_transformed_position().map((v, i) => v + b.get_transformed_size()[i] / 2)'
+point "$over"
+sleep 0.8
+echo "hover card     $(ev '[b._peek.visible, b._peek.opacity].join(" | ")') (expect true | 255)"
 shot hover.png
-ev 'b._hidePeek(); b._call("ToggleAsync", b._centerX()); "ok"' >/dev/null
+point "640, 400"
+sleep 0.5
+ev 'b._call("ToggleAsync", b._centerX()); "ok"' >/dev/null
 sleep 1.5
+echo "popover open   $(ev 'String(b._popoverOpen)') (expect true)"
+point "$over"
+sleep 0.8
+echo "hover, open    $(ev 'String(b._peek.visible)') (expect false)"
+shot hover-open.png
 grep -q "companion extension registered" "$T/app.log" && echo "app            extension registered" || echo "app            extension NOT registered"
 grep -q "popover height" "$T/app.log" && echo "click          popover opened" || echo "click          popover did NOT open"
 kill $app $shell 2>/dev/null

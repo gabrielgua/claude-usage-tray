@@ -66,6 +66,7 @@ pub fn show(app: &AppHandle, view: View) {
 	let _ = app.emit("popover-shown", Shown { view, origin_x });
 	let _ = window.show();
 	let _ = window.set_focus();
+	crate::indicator::emit_popover(app, true);
 
 	// Refresh on open when the data is more than 30s old.
 	let state = app.state::<Arc<AppState>>();
@@ -83,6 +84,7 @@ pub fn hide(app: &AppHandle) {
 	}
 	*app.state::<Arc<AppState>>().last_hidden.lock().unwrap() = Some(Instant::now());
 	let _ = app.emit("popover-hiding", ());
+	crate::indicator::emit_popover(app, false);
 	let generation = GENERATION.load(Ordering::SeqCst);
 	std::thread::spawn(move || {
 		std::thread::sleep(CLOSE_ANIMATION);
