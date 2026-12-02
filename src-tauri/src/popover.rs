@@ -63,6 +63,12 @@ pub fn hide(app: &AppHandle) {
 	}
 }
 
+/// Remembers the horizontal centre of the button that opened the popover
+/// (screen pixels; 0 means "use the top-right corner").
+pub fn set_anchor(app: &AppHandle, x: i32) {
+	*app.state::<Arc<AppState>>().anchor_x.lock().unwrap() = x;
+}
+
 pub fn set_height(app: &AppHandle, height: f64) {
 	let Some(window) = window(app) else { return };
 	let height = height.clamp(120.0, 900.0);
@@ -82,7 +88,15 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
 	let area = monitor.work_area();
 	let height = *app.state::<Arc<AppState>>().popover_height.lock().unwrap();
 	resize(&window, height);
-	let x = area.position.x + area.size.width as i32 - ((WIDTH + MARGIN) * scale) as i32;
+	let width = (WIDTH * scale) as i32;
+	let right_edge = area.position.x + area.size.width as i32 - (MARGIN * scale) as i32;
+	let anchor = *app.state::<Arc<AppState>>().anchor_x.lock().unwrap();
+	let x = if anchor > 0 {
+		// Centre under the button, kept inside the screen.
+		(((anchor as f64) * scale) as i32 - width / 2).clamp(area.position.x, right_edge - width)
+	} else {
+		right_edge - width
+	};
 	let y = area.position.y + (MARGIN * scale) as i32;
 	let _ = window.set_position(PhysicalPosition::new(x, y));
 }

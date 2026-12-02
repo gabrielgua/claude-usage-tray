@@ -1,0 +1,9 @@
+.claude-usage-ring {
+	width: 16px;
+	height: 16px;
+}
+
+.claude-usage-label {
+	font-feature-settings: "tnum";
+	padding-left: 5px;
+}

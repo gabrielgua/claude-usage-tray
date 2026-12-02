@@ -22,6 +22,23 @@ Terminal=false
 Categories=Utility;
 DESKTOP
 
+# Companion GNOME Shell extension: single-click top-bar button.
+EXT_UUID=claude-usage-tray@gabrielgua.github.io
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
+mkdir -p "$EXT_DIR"
+cp gnome-extension/$EXT_UUID/* "$EXT_DIR/"
+if command -v gsettings >/dev/null && gsettings list-schemas | grep -qx org.gnome.shell; then
+	enabled=$(gsettings get org.gnome.shell enabled-extensions)
+	if [[ "$enabled" != *"'$EXT_UUID'"* ]]; then
+		if [[ "$enabled" == "@as []" || "$enabled" == "[]" ]]; then
+			gsettings set org.gnome.shell enabled-extensions "['$EXT_UUID']"
+		else
+			gsettings set org.gnome.shell enabled-extensions "${enabled%]*}, '$EXT_UUID']"
+		fi
+		echo "enabled the GNOME extension; log out and back in once to load it"
+	fi
+fi
+
 # Restart so autostart points at the installed binary.
 pkill -x claude-usage-tr 2>/dev/null || true
 sleep 1

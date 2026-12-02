@@ -11,7 +11,20 @@ tokens.
   estimate.
 - **Notifications:** at 90%, when a limit is reached, and when you're back
   after a reset. Each one can be turned off in Settings (⚙ in the popover).
-- **Right click:** Refresh, Settings, Quit.
+- **Right click:** Refresh, Settings, Quit. **Middle click:** refresh.
+
+### Why there's a small GNOME extension
+
+Ubuntu's tray extension (`ubuntu-appindicators`) opens a tray app's menu on a
+single click and only passes a double click to the app itself. To open the
+popover with one click, `scripts/install.sh` also installs a tiny companion
+GNOME Shell extension
+(`gnome-extension/claude-usage-tray@gabrielgua.github.io`). It draws the same
+ring as a native top-bar button and talks to the app over D-Bus. While the
+extension is active, the app hides its regular tray icon. Without the
+extension, the app falls back to the tray icon (double-click to open). GNOME
+on Wayland loads new extensions only at login, so log out and back in once
+after installing.
 
 It shows the same numbers as `/usage` in Claude Code.
 
@@ -38,15 +51,22 @@ It shows the same numbers as `/usage` in Claude Code.
 
 ## Install
 
-Download the `.deb` or AppImage from the
-[releases](https://github.com/gabrielgua/claude-usage-tray/releases). For a
-per-user install without sudo:
+From source (needs Docker and Node, no sudo). This installs the app and the
+GNOME extension under `~/.local`:
 
 ```sh
-chmod +x claude-usage-tray_*.AppImage
-mv claude-usage-tray_*.AppImage ~/.local/bin/claude-usage-tray
-claude-usage-tray &
+git clone https://github.com/gabrielgua/claude-usage-tray && cd claude-usage-tray
+npm install
+scripts/build.sh && scripts/install.sh
 ```
+
+Then log out and back in once so GNOME loads the extension.
+
+Prebuilt `.deb` and AppImage files are published on the
+[releases](https://github.com/gabrielgua/claude-usage-tray/releases) page.
+They include only the app (tray icon, double-click to open). To get single-click
+opening, copy `gnome-extension/claude-usage-tray@gabrielgua.github.io` to
+`~/.local/share/gnome-shell/extensions/` and enable it.
 
 ## Develop
 

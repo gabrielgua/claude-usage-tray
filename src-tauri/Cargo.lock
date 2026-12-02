@@ -481,6 +481,7 @@ dependencies = [
  "tauri-build",
  "tiny-skia",
  "tokio",
+ "zbus 5.19.0",
 ]
 
 [[package]]

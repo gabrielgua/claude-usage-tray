@@ -1,0 +1,198 @@
+// Companion extension for claude-usage-tray.
+//
+// Ubuntu's tray extension only forwards double clicks to tray apps (a single
+// click opens their menu). This draws the same ring + label as a native
+// top-bar button instead: left click toggles the app's popover, right click
+// opens a small menu, middle click refreshes. The button only exists while
+// the app is running; the app hides its own tray icon while we're registered.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+import Cairo from 'cairo';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+const BUS_NAME = 'io.github.gabrielgua.ClaudeUsageTray';
+const OBJECT_PATH = '/io/github/gabrielgua/ClaudeUsageTray';
+
+const AppProxy = Gio.DBusProxy.makeProxyWrapper(`
+<node>
+	<interface name="io.github.gabrielgua.ClaudeUsageTray">
+		<method name="Toggle"><arg type="i" direction="in" name="x"/></method>
+		<method name="ShowSettings"><arg type="i" direction="in" name="x"/></method>
+		<method name="Refresh"/>
+		<method name="Quit"/>
+		<method name="GetState"><arg type="s" direction="out" name="state"/></method>
+		<method name="RegisterIndicator"/>
+		<method name="UnregisterIndicator"/>
+		<signal name="StateChanged"><arg type="s" name="state"/></signal>
+	</interface>
+</node>`);
+
+// Aurora palette and warning colours, as in the app.
+const TEAL = [0x2d / 255, 0xd4 / 255, 0xbf / 255];
+const CYAN = [0x22 / 255, 0xd3 / 255, 0xee / 255];
+const AMBER = [0xfb / 255, 0xbf / 255, 0x24 / 255];
+const RED = [0xf8 / 255, 0x71 / 255, 0x71 / 255];
+
+const UsageButton = GObject.registerClass(
+class UsageButton extends PanelMenu.Button {
+	_init(proxy) {
+		super._init(0.5, 'Claude usage', false);
+		// GNOME 49+ toggles the menu through a click gesture; we route clicks ourselves.
+		this._clickGesture?.set_enabled(false);
+
+		this._proxy = proxy;
+		this._state = {percent: null, label: '–', level: 'unknown'};
+
+		const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
+		this._ring = new St.DrawingArea({style_class: 'claude-usage-ring', y_align: Clutter.ActorAlign.CENTER});
+		this._ring.connect('repaint', area => this._paintRing(area));
+		this._label = new St.Label({text: '–', style_class: 'claude-usage-label', y_align: Clutter.ActorAlign.CENTER});
+		box.add_child(this._ring);
+		box.add_child(this._label);
+		this.add_child(box);
+
+		this.menu.addAction('Refresh', () => this._call('RefreshAsync'));
+		this.menu.addAction('Settings…', () => this._call('ShowSettingsAsync', this._centerX()));
+		this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+		this.menu.addAction('Quit', () => this._call('QuitAsync'));
+	}
+
+	vfunc_button_press_event(event) {
+		switch (event.get_button()) {
+		case Clutter.BUTTON_PRIMARY:
+			this.menu.close();
+			this._call('ToggleAsync', this._centerX());
+			return Clutter.EVENT_STOP;
+		case Clutter.BUTTON_SECONDARY:
+			this.menu.toggle();
+			return Clutter.EVENT_STOP;
+		case Clutter.BUTTON_MIDDLE:
+			this._call('RefreshAsync');
+			return Clutter.EVENT_STOP;
+		default:
+			return Clutter.EVENT_PROPAGATE;
+		}
+	}
+
+	vfunc_touch_event(event) {
+		if (event.type() === Clutter.EventType.TOUCH_BEGIN) {
+			this._call('ToggleAsync', this._centerX());
+			return Clutter.EVENT_STOP;
+		}
+		return Clutter.EVENT_PROPAGATE;
+	}
+
+	setState(state) {
+		this._state = state;
+		this._label.text = state.label;
+		this._ring.queue_repaint();
+	}
+
+	_centerX() {
+		const [x] = this.get_transformed_position();
+		const [width] = this.get_transformed_size();
+		return Math.round(x + width / 2);
+	}
+
+	_call(method, ...args) {
+		this._proxy[method](...args).catch(error =>
+			console.warn(`claude-usage-tray: ${method} failed: ${error.message}`));
+	}
+
+	_paintRing(area) {
+		const cr = area.get_context();
+		const [width, height] = area.get_surface_size();
+		const size = Math.min(width, height);
+		const lineWidth = size * 0.15;
+		const radius = size / 2 - lineWidth / 2 - size * 0.06;
+		const [cx, cy] = [width / 2, height / 2];
+
+		cr.setLineCap(Cairo.LineCap.ROUND);
+		cr.setLineWidth(lineWidth);
+		cr.setSourceRGBA(1, 1, 1, 0.25);
+		cr.arc(cx, cy, radius, 0, 2 * Math.PI);
+		cr.stroke();
+
+		const {percent, level} = this._state;
+		if (percent !== null && percent > 0) {
+			if (level === 'red') {
+				cr.setSourceRGBA(...RED, 1);
+			} else if (level === 'amber') {
+				cr.setSourceRGBA(...AMBER, 1);
+			} else {
+				const gradient = new Cairo.LinearGradient(0, 0, width, height);
+				gradient.addColorStopRGBA(0, ...TEAL, 1);
+				gradient.addColorStopRGBA(1, ...CYAN, 1);
+				cr.setSource(gradient);
+			}
+			const start = -Math.PI / 2;
+			cr.arc(cx, cy, radius, start, start + 2 * Math.PI * Math.min(1, percent / 100));
+			cr.stroke();
+		}
+		cr.$dispose();
+	}
+});
+
+export default class ClaudeUsageTrayExtension extends Extension {
+	enable() {
+		this._watchId = Gio.bus_watch_name(
+			Gio.BusType.SESSION, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
+			() => this._onAppAppeared(),
+			() => this._removeButton(false));
+	}
+
+	disable() {
+		if (this._watchId) {
+			Gio.bus_unwatch_name(this._watchId);
+			this._watchId = null;
+		}
+		this._removeButton(true);
+	}
+
+	_onAppAppeared() {
+		if (this._proxy)
+			return;
+		new AppProxy(Gio.DBus.session, BUS_NAME, OBJECT_PATH, (proxy, error) => {
+			if (error) {
+				console.warn(`claude-usage-tray: could not reach the app: ${error.message}`);
+				return;
+			}
+			if (!this._watchId || this._proxy)
+				return; // disabled meanwhile, or already set up
+			this._proxy = proxy;
+			this._signalId = proxy.connectSignal('StateChanged', (_proxy, _sender, [json]) => this._applyState(json));
+			this._button = new UsageButton(proxy);
+			Main.panel.addToStatusArea(this.uuid, this._button, 0, 'right');
+			proxy.GetStateAsync().then(([json]) => this._applyState(json)).catch(() => {});
+			proxy.RegisterIndicatorAsync().catch(() => {});
+		}, null, Gio.DBusProxyFlags.DO_NOT_AUTO_START);
+	}
+
+	_applyState(json) {
+		try {
+			this._button?.setState(JSON.parse(json));
+		} catch (error) {
+			console.warn(`claude-usage-tray: bad state: ${error.message}`);
+		}
+	}
+
+	_removeButton(tellApp) {
+		if (this._proxy) {
+			if (tellApp)
+				this._proxy.UnregisterIndicatorAsync().catch(() => {});
+			if (this._signalId)
+				this._proxy.disconnectSignal(this._signalId);
+		}
+		this._proxy = null;
+		this._signalId = null;
+		this._button?.destroy();
+		this._button = null;
+	}
+}

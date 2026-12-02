@@ -1,0 +1,7 @@
+{
+	"uuid": "claude-usage-tray@gabrielgua.github.io",
+	"name": "Claude usage",
+	"description": "Top-bar button for claude-usage-tray: shows the Claude Code session ring and opens the usage popover with a single click.",
+	"shell-version": ["48", "49", "50"],
+	"url": "https://github.com/gabrielgua/claude-usage-tray"
+}

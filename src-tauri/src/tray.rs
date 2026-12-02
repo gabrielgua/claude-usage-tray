@@ -21,6 +21,8 @@ pub struct UsageTray {
 	pub ring: RingState,
 	pub label: String,
 	pub tooltip: String,
+	/// True while the companion GNOME extension shows the ring instead.
+	pub hidden: bool,
 }
 
 impl ksni::Tray for UsageTray {
@@ -30,6 +32,14 @@ impl ksni::Tray for UsageTray {
 
 	fn title(&self) -> String {
 		"Claude usage".into()
+	}
+
+	fn status(&self) -> ksni::Status {
+		if self.hidden {
+			ksni::Status::Passive
+		} else {
+			ksni::Status::Active
+		}
 	}
 
 	fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -45,6 +55,7 @@ impl ksni::Tray for UsageTray {
 	}
 
 	fn activate(&mut self, _x: i32, _y: i32) {
+		popover::set_anchor(&self.app, 0);
 		popover::toggle(&self.app, popover::View::Usage);
 	}
 

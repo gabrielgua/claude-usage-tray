@@ -1,6 +1,7 @@
 //! claude-usage-tray: Claude Code plan usage in the GNOME top bar.
 
 mod claude;
+mod indicator;
 mod notify;
 mod popover;
 mod prices;
@@ -11,6 +12,7 @@ mod tray;
 use claude::{ExtraUsage, FetchError, Limit};
 use serde::Serialize;
 use settings::Settings;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
@@ -65,6 +67,10 @@ pub struct AppState {
 	last_fetch: Mutex<Option<Instant>>,
 	last_hidden: Mutex<Option<Instant>>,
 	popover_height: Mutex<f64>,
+	anchor_x: Mutex<i32>,
+	indicator: Mutex<indicator::IndicatorState>,
+	external_indicator: AtomicBool,
+	dbus: Mutex<Option<zbus::Connection>>,
 }
 
 /// Wakes the refresh loop now instead of at the next interval.
@@ -143,8 +149,6 @@ async fn refresh_once(app: &AppHandle, state: &Arc<AppState>, client: &reqwest::
 }
 
 async fn update_tray(state: &Arc<AppState>, snapshot: &Snapshot) {
-	let handle = state.tray.lock().unwrap().clone();
-	let Some(handle) = handle else { return };
 	let fresh = snapshot.status == Status::Ok;
 	let (ring, label) = match (&snapshot.session, fresh) {
 		(Some(session), true) if session.utilization >= 100.0 => {
@@ -156,11 +160,35 @@ async fn update_tray(state: &Arc<AppState>, snapshot: &Snapshot) {
 		(None, _) => (tray::RingState::Unknown, "–".into()),
 	};
 	let tooltip = tooltip_text(snapshot);
+
+	let indicator = indicator::IndicatorState {
+		percent: match ring {
+			tray::RingState::Usage(percent) => Some(percent),
+			tray::RingState::Unknown => None,
+		},
+		label: label.clone(),
+		level: match ring {
+			tray::RingState::Usage(percent) if percent >= 90.0 => "red",
+			tray::RingState::Usage(percent) if percent >= 75.0 => "amber",
+			tray::RingState::Usage(_) => "calm",
+			tray::RingState::Unknown => "unknown",
+		},
+	};
+	*state.indicator.lock().unwrap() = indicator.clone();
+	let connection = state.dbus.lock().unwrap().clone();
+	if let Some(connection) = connection {
+		indicator::emit_state(&connection, &indicator).await;
+	}
+
+	let handle = state.tray.lock().unwrap().clone();
+	let Some(handle) = handle else { return };
+	let hidden = state.external_indicator.load(Ordering::SeqCst);
 	handle
 		.update(move |tray| {
 			tray.ring = ring;
 			tray.label = label;
 			tray.tooltip = tooltip;
+			tray.hidden = hidden;
 		})
 		.await;
 }
@@ -266,6 +294,10 @@ fn main() {
 		last_fetch: Mutex::new(None),
 		last_hidden: Mutex::new(None),
 		popover_height: Mutex::new(480.0),
+		anchor_x: Mutex::new(0),
+		indicator: Mutex::new(indicator::IndicatorState { percent: None, label: "–".into(), level: "unknown" }),
+		external_indicator: AtomicBool::new(false),
+		dbus: Mutex::new(None),
 	});
 
 	tauri::Builder::default()
@@ -297,7 +329,12 @@ fn main() {
 					ring: tray::RingState::Unknown,
 					label: "–".into(),
 					tooltip: "Loading…".into(),
+					hidden: false,
 				};
+				match indicator::start(handle.clone()).await {
+					Ok(connection) => *tray_state.dbus.lock().unwrap() = Some(connection),
+					Err(error) => log::warn!("D-Bus service for the GNOME extension: {error}"),
+				}
 				match usage_tray.spawn().await {
 					Ok(tray_handle) => *tray_state.tray.lock().unwrap() = Some(tray_handle),
 					Err(error) => log::error!("could not create the tray icon: {error}"),
