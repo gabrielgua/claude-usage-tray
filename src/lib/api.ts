@@ -44,8 +44,14 @@ export async function onSnapshot(handler: (snapshot: Snapshot) => void): Promise
 	return listen<Snapshot>('snapshot', (event) => handler(event.payload));
 }
 
-/** Fired by Rust each time the popover is shown; `view` says which view to open. */
-export async function onShown(handler: (view: View) => void): Promise<UnlistenFn> {
+export interface Shown {
+	view: View;
+	/** x of the button that opened the popover, inside the window (px). */
+	originX: number;
+}
+
+/** Fired by Rust each time the popover is shown. */
+export async function onShown(handler: (shown: Shown) => void): Promise<UnlistenFn> {
 	if (!inTauri) return () => {};
-	return listen<View>('popover-shown', (event) => handler(event.payload));
+	return listen<Shown>('popover-shown', (event) => handler(event.payload));
 }

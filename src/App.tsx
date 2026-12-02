@@ -6,6 +6,10 @@ import { UsageView } from './components/UsageView';
 import * as api from './lib/api';
 import type { Settings, Snapshot, View } from './lib/types';
 
+/** Window width: the 340px card plus 14px each side for its shadow (popover.rs WIDTH). */
+const WINDOW_WIDTH = 368;
+const SIDE_MARGIN = 14;
+
 const emptySnapshot: Snapshot = {
 	status: 'loading',
 	message: null,
@@ -24,6 +28,8 @@ export function App() {
 	const [refreshing, setRefreshing] = useState(false);
 	// Bumped each time the popover opens, so the entrance animations replay.
 	const [openCount, setOpenCount] = useState(0);
+	// Where the button that opened the popover sits, so it grows out of it.
+	const [originX, setOriginX] = useState(WINDOW_WIDTH - 48);
 	const rootRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -34,8 +40,9 @@ export function App() {
 				setSnapshot(next);
 				setRefreshing(false);
 			}),
-			api.onShown((nextView) => {
+			api.onShown(({ view: nextView, originX: nextOrigin }) => {
 				setView(nextView);
+				setOriginX(nextOrigin);
 				setOpenCount((count) => count + 1);
 				api.getSettings().then(setSettings);
 			}),
@@ -72,13 +79,17 @@ export function App() {
 	}, []);
 
 	return (
-		<div ref={rootRef} className="w-[364px] p-3">
+		// The shadow must stay inside the window's transparent margin, or the
+		// window edge clips it into a visible rectangle: it reaches at most
+		// 14px to the sides, 26px down and 2px up (padding: 8px top, 28px bottom).
+		<div ref={rootRef} className="px-3.5 pt-2 pb-7" style={{ width: WINDOW_WIDTH }}>
 			<motion.div
 				key={openCount}
-				className="relative overflow-hidden rounded-2xl border border-white/10 bg-black p-4 shadow-[0_0_0_1px_rgba(255,255,255,.03),0_24px_60px_-10px_rgba(34,211,238,.22)]"
-				initial={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
-				animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-				transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+				className="relative overflow-hidden rounded-2xl border border-white/10 bg-black p-4 shadow-[0_0_0_1px_rgba(255,255,255,.03),0_12px_28px_-14px_rgba(34,211,238,.35)]"
+				style={{ transformOrigin: `${originX - SIDE_MARGIN}px 0px` }}
+				initial={{ opacity: 0, scale: 0.9, y: -14 }}
+				animate={{ opacity: 1, scale: 1, y: 0 }}
+				transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8, opacity: { duration: 0.15 } }}
 			>
 				<GridBackground />
 				<Spotlight />

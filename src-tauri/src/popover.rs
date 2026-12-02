@@ -8,8 +8,11 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
 
 pub const LABEL: &str = "popover";
-/// Window width in logical px: the 340px card plus 12px of transparent margin on each side.
-pub const WIDTH: f64 = 364.0;
+/// Window width in logical px: the 340px card plus 14px of transparent margin
+/// on each side, room for the card's shadow (see App.tsx).
+pub const WIDTH: f64 = 368.0;
+/// Where the opening animation starts when there is no button to grow from.
+const DEFAULT_ORIGIN_X: f64 = WIDTH - 48.0;
 /// Gap between the screen edge (or top bar) and the window, in logical px.
 const MARGIN: f64 = 2.0;
 
@@ -18,6 +21,15 @@ const MARGIN: f64 = 2.0;
 pub enum View {
 	Usage,
 	Settings,
+}
+
+/// Sent with `popover-shown`: which view to open and where the button that
+/// opened it sits, as an x offset inside the window (logical px).
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Shown {
+	view: View,
+	origin_x: f64,
 }
 
 fn window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -41,10 +53,10 @@ pub fn toggle(app: &AppHandle, view: View) {
 
 pub fn show(app: &AppHandle, view: View) {
 	let Some(window) = window(app) else { return };
-	place(app, &window);
+	let origin_x = place(app, &window).unwrap_or(DEFAULT_ORIGIN_X);
 	let _ = window.show();
 	let _ = window.set_focus();
-	let _ = app.emit("popover-shown", view);
+	let _ = app.emit("popover-shown", Shown { view, origin_x });
 
 	// Refresh on open when the data is more than 30s old.
 	let state = app.state::<Arc<AppState>>();
@@ -80,10 +92,10 @@ pub fn set_height(app: &AppHandle, height: f64) {
 	}
 }
 
-/// Top right of the primary monitor's work area (below GNOME's top bar).
-fn place(app: &AppHandle, window: &WebviewWindow) {
-	let monitor = window.primary_monitor().ok().flatten().or_else(|| window.current_monitor().ok().flatten());
-	let Some(monitor) = monitor else { return };
+/// Puts the window under the button that opened it (or the top right of the
+/// primary monitor's work area) and returns the button's x inside the window.
+fn place(app: &AppHandle, window: &WebviewWindow) -> Option<f64> {
+	let monitor = window.primary_monitor().ok().flatten().or_else(|| window.current_monitor().ok().flatten())?;
 	let scale = monitor.scale_factor();
 	let area = monitor.work_area();
 	let height = *app.state::<Arc<AppState>>().popover_height.lock().unwrap();
@@ -99,6 +111,7 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
 	};
 	let y = area.position.y + (MARGIN * scale) as i32;
 	let _ = window.set_position(PhysicalPosition::new(x, y));
+	(anchor > 0).then(|| ((anchor as f64) * scale - x as f64) / scale)
 }
 
 /// The window stays "resizable" so GTK accepts new sizes; min = max pins it.
