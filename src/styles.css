@@ -1,0 +1,166 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+
+/* Aurora palette (round 4 · C2a) plus warning colours. */
+@theme {
+	--font-sans: 'Geist Variable', 'Ubuntu Sans', system-ui, sans-serif;
+	--color-session-1: #2dd4bf;
+	--color-session-2: #22d3ee;
+	--color-week-1: #818cf8;
+	--color-week-2: #c084fc;
+	--color-left: #5eead4;
+	--color-week-left: #c4b5fd;
+	--color-amber: #fbbf24;
+	--color-red: #f87171;
+	--color-muted: #a1a1aa;
+}
+
+@property --beam-angle {
+	syntax: '<angle>';
+	initial-value: 0deg;
+	inherits: false;
+}
+
+html,
+body,
+#root {
+	margin: 0;
+	background: transparent;
+	color: #fafafa;
+	font-family: var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+	user-select: none;
+	cursor: default;
+	overflow: hidden;
+}
+
+.num {
+	font-variant-numeric: tabular-nums;
+}
+
+.gradient-number {
+	color: transparent;
+	background: linear-gradient(180deg, #fff 20%, #8a8a8a);
+	-webkit-background-clip: text;
+	background-clip: text;
+}
+
+/* B1 · thin, dim beam that circles the border every 8s. */
+.border-beam {
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	padding: 1px;
+	background: conic-gradient(
+		from var(--beam-angle),
+		transparent 0 70%,
+		var(--color-session-1) 82%,
+		var(--color-session-2) 90%,
+		transparent 100%
+	);
+	-webkit-mask:
+		linear-gradient(#000 0 0) content-box,
+		linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask-composite: exclude;
+	opacity: 0.5;
+	animation: beam 8s linear infinite;
+	pointer-events: none;
+	z-index: 2;
+}
+
+@keyframes beam {
+	to {
+		--beam-angle: 360deg;
+	}
+}
+
+/* Faded grid behind the content. */
+.grid-bg {
+	position: absolute;
+	inset: 0;
+	background-image:
+		linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+		linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+	background-size: 22px 22px;
+	mask-image: radial-gradient(70% 60% at 50% 0%, #000, transparent);
+	pointer-events: none;
+}
+
+/* Spotlight sweeping in from the top-left corner. */
+.spotlight {
+	position: absolute;
+	width: 360px;
+	height: 220px;
+	top: -120px;
+	left: -80px;
+	background: radial-gradient(closest-side, rgba(255, 255, 255, 0.2), transparent);
+	filter: blur(10px);
+	transform: rotate(-20deg);
+	animation: spotlight 2s ease 0.1s both;
+	pointer-events: none;
+}
+
+@keyframes spotlight {
+	from {
+		opacity: 0;
+		transform: rotate(-20deg) translate(-60px, -40px) scale(0.6);
+	}
+}
+
+/* M1 · meteors keep running while the popover is open. */
+.meteor {
+	position: absolute;
+	top: 0;
+	width: 1px;
+	height: 1px;
+	border-radius: 9999px;
+	background: #94a3b8;
+	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+	transform: rotate(215deg);
+	animation: meteor linear infinite;
+	pointer-events: none;
+}
+
+.meteor::before {
+	content: '';
+	position: absolute;
+	top: 50%;
+	width: 60px;
+	height: 1px;
+	transform: translateY(-50%);
+	background: linear-gradient(90deg, #94a3b8, transparent);
+}
+
+@keyframes meteor {
+	0% {
+		transform: rotate(215deg) translateX(0);
+		opacity: 1;
+	}
+	70% {
+		opacity: 1;
+	}
+	100% {
+		transform: rotate(215deg) translateX(-520px);
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.border-beam,
+	.meteor {
+		animation: none;
+		display: none;
+	}
+}
+
+/* Browser preview only (npm run dev): fake desktop behind the popover. */
+body.browser-preview {
+	min-height: 100vh;
+	background: radial-gradient(120% 90% at 10% 100%, #5b2a6e 0%, #2b1440 45%, #160b24 100%);
+}
+body.browser-preview #root {
+	display: flex;
+	justify-content: flex-end;
+	padding: 24px;
+}

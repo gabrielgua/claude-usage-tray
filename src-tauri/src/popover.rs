@@ -1,0 +1,87 @@
+//! The popover window: shown under the top bar at the top right of the
+//! primary monitor, hidden when it loses focus.
+
+use crate::AppState;
+use serde::Serialize;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
+
+pub const LABEL: &str = "popover";
+/// Window width in logical px: the 340px card plus 12px of transparent margin on each side.
+pub const WIDTH: f64 = 364.0;
+/// Gap between the screen edge (or top bar) and the window, in logical px.
+const MARGIN: f64 = 2.0;
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+	Usage,
+	Settings,
+}
+
+fn window(app: &AppHandle) -> Option<WebviewWindow> {
+	app.get_webview_window(LABEL)
+}
+
+pub fn toggle(app: &AppHandle, view: View) {
+	let Some(window) = window(app) else { return };
+	if window.is_visible().unwrap_or(false) {
+		hide(app);
+		return;
+	}
+	// Clicking the tray icon first blurs the open popover (which hides it);
+	// don't let that same click open it again.
+	let state = app.state::<Arc<AppState>>();
+	let just_hidden = state.last_hidden.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_millis(350));
+	if !just_hidden {
+		show(app, view);
+	}
+}
+
+pub fn show(app: &AppHandle, view: View) {
+	let Some(window) = window(app) else { return };
+	place(app, &window);
+	let _ = window.show();
+	let _ = window.set_focus();
+	let _ = app.emit("popover-shown", view);
+
+	// Refresh on open when the data is more than 30s old.
+	let state = app.state::<Arc<AppState>>();
+	let stale = state.last_fetch.lock().unwrap().is_none_or(|at| at.elapsed() > Duration::from_secs(30));
+	if stale {
+		crate::request_refresh(app);
+	}
+}
+
+pub fn hide(app: &AppHandle) {
+	if let Some(window) = window(app) {
+		if window.is_visible().unwrap_or(false) {
+			let _ = window.hide();
+			*app.state::<Arc<AppState>>().last_hidden.lock().unwrap() = Some(Instant::now());
+		}
+	}
+}
+
+pub fn set_height(app: &AppHandle, height: f64) {
+	let Some(window) = window(app) else { return };
+	let height = height.clamp(120.0, 900.0);
+	*app.state::<Arc<AppState>>().popover_height.lock().unwrap() = height;
+	let _ = window.set_size(LogicalSize::new(WIDTH, height));
+	if window.is_visible().unwrap_or(false) {
+		place(app, &window);
+	}
+}
+
+/// Top right of the primary monitor's work area (below GNOME's top bar).
+fn place(app: &AppHandle, window: &WebviewWindow) {
+	let monitor = window.primary_monitor().ok().flatten().or_else(|| window.current_monitor().ok().flatten());
+	let Some(monitor) = monitor else { return };
+	let scale = monitor.scale_factor();
+	let area = monitor.work_area();
+	let height = *app.state::<Arc<AppState>>().popover_height.lock().unwrap();
+	let _ = window.set_size(LogicalSize::new(WIDTH, height));
+	let x = area.position.x + area.size.width as i32 - ((WIDTH + MARGIN) * scale) as i32;
+	let y = area.position.y + (MARGIN * scale) as i32;
+	let _ = window.set_position(PhysicalPosition::new(x, y));
+}
