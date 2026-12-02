@@ -465,7 +465,11 @@ trait SingleInstance {
 impl<R: tauri::Runtime> SingleInstance for tauri::Builder<R> {
 	fn plugin_single_instance_guard(self) -> Self {
 		use std::os::unix::net::UnixListener;
-		let path = std::env::temp_dir().join(format!("claude-usage-tray-{}.sock", unsafe { libc_getuid() }));
+		// Per login session: $XDG_RUNTIME_DIR, falling back to /tmp with the uid.
+		let path = match std::env::var_os("XDG_RUNTIME_DIR") {
+			Some(dir) => std::path::PathBuf::from(dir).join("claude-usage-tray.sock"),
+			None => std::env::temp_dir().join(format!("claude-usage-tray-{}.sock", unsafe { libc_getuid() })),
+		};
 		if std::os::unix::net::UnixStream::connect(&path).is_ok() {
 			log::info!("already running; exiting");
 			std::process::exit(0);

@@ -54,7 +54,9 @@ function formatReset(iso) {
 		return '';
 	const now = GLib.DateTime.new_now_local();
 	const sameDay = time.get_year() === now.get_year() && time.get_day_of_year() === now.get_day_of_year();
-	return `resets ${time.format(sameDay ? '%H:%M' : '%a %H:%M')}`;
+	// English weekday like the rest of the UI (GLib's %a follows the system locale).
+	const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][time.get_day_of_week() - 1];
+	return `resets ${sameDay ? time.format('%H:%M') : `${weekday} ${time.format('%H:%M')}`}`;
 }
 
 function levelOf(percent) {
@@ -69,7 +71,13 @@ function levelOf(percent) {
 const PeekCard = GObject.registerClass(
 class PeekCard extends St.BoxLayout {
 	_init() {
-		super._init({style_class: 'claude-usage-peek', vertical: true, reactive: false, opacity: 0, visible: false});
+		super._init({
+			style_class: 'claude-usage-peek',
+			orientation: Clutter.Orientation.VERTICAL,
+			reactive: false,
+			opacity: 0,
+			visible: false,
+		});
 		this._session = this._addRow('Session', 'session');
 		this._week = this._addRow('Week', 'week');
 		this._note = new St.Label({style_class: 'claude-usage-peek-note', visible: false});
@@ -153,7 +161,7 @@ class UsageButton extends PanelMenu.Button {
 		this.menu.addAction('Quit', () => this._call('QuitAsync'));
 
 		this._peek = new PeekCard();
-		Main.layoutManager.addTopChrome(this._peek, {affectsInputRegion: false});
+		Main.layoutManager.addTopChrome(this._peek);
 		this.connect('notify::hover', () => this._onHover());
 		this.menu.connect('open-state-changed', (_menu, open) => {
 			if (open)
@@ -304,10 +312,23 @@ export default class ClaudeUsageTrayExtension extends Extension {
 			}
 			if (!this._watchId || this._proxy)
 				return; // disabled meanwhile, or already set up
+			try {
+				const button = new UsageButton(proxy);
+				// Forget it if the shell destroys it first (e.g. while shutting down).
+				button.connect('destroy', () => {
+					if (this._button === button)
+						this._button = null;
+				});
+				this._button = button;
+				Main.panel.addToStatusArea(this.uuid, button, 0, 'right');
+			} catch (buildError) {
+				console.error(`claude-usage-tray: could not create the top-bar button: ${buildError}`);
+				this._button?.destroy();
+				this._button = null;
+				return;
+			}
 			this._proxy = proxy;
 			this._signalId = proxy.connectSignal('StateChanged', (_proxy, _sender, [json]) => this._applyState(json));
-			this._button = new UsageButton(proxy);
-			Main.panel.addToStatusArea(this.uuid, this._button, 0, 'right');
 			proxy.GetStateAsync().then(([json]) => this._applyState(json)).catch(() => {});
 			proxy.RegisterIndicatorAsync().catch(() => {});
 		}, null, Gio.DBusProxyFlags.DO_NOT_AUTO_START);

@@ -79,6 +79,8 @@ npm run dev               # popover in the browser with mock data
                           # (?state=calm|amber|red|expired|offline)
 scripts/build.sh          # release binary, built in Docker
 scripts/build.sh test     # Rust unit tests
+scripts/test-extension.sh # GNOME extension in a headless GNOME Shell (no logout);
+                          # screenshots in .tmp/ext-test/
 ```
 
 `scripts/build.sh` compiles inside an `ubuntu:26.04` container, so the host
