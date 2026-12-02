@@ -30,6 +30,7 @@ export function App() {
 	const [openCount, setOpenCount] = useState(0);
 	// Where the button that opened the popover sits, so it grows out of it.
 	const [originX, setOriginX] = useState(WINDOW_WIDTH - 48);
+	const [closing, setClosing] = useState(false);
 	const rootRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -43,9 +44,13 @@ export function App() {
 			api.onShown(({ view: nextView, originX: nextOrigin }) => {
 				setView(nextView);
 				setOriginX(nextOrigin);
-				setOpenCount((count) => count + 1);
+				setClosing(false);
 				api.getSettings().then(setSettings);
+				// requestAnimationFrame doesn't run while the window is hidden, so this
+				// starts the opening animation on the first frame actually on screen.
+				requestAnimationFrame(() => setOpenCount((count) => count + 1));
 			}),
+			api.onHiding(() => setClosing(true)),
 		];
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === 'Escape') api.hidePopover();
@@ -87,9 +92,13 @@ export function App() {
 				key={openCount}
 				className="relative overflow-hidden rounded-2xl border border-white/10 bg-black p-4 shadow-[0_0_0_1px_rgba(255,255,255,.03),0_12px_28px_-14px_rgba(34,211,238,.35)]"
 				style={{ transformOrigin: `${originX - SIDE_MARGIN}px 0px` }}
-				initial={{ opacity: 0, scale: 0.9, y: -14 }}
-				animate={{ opacity: 1, scale: 1, y: 0 }}
-				transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8, opacity: { duration: 0.15 } }}
+				initial={{ opacity: 0, scale: 0.86, y: -18 }}
+				animate={closing ? { opacity: 0, scale: 0.96, y: -6 } : { opacity: 1, scale: 1, y: 0 }}
+				transition={
+					closing
+						? { duration: 0.1, ease: 'easeIn' }
+						: { type: 'spring', stiffness: 380, damping: 30, mass: 0.8, opacity: { duration: 0.15 } }
+				}
 			>
 				<GridBackground />
 				<Spotlight />

@@ -50,6 +50,12 @@ export interface Shown {
 	originX: number;
 }
 
+/** Fired by Rust just before the window hides; the page fades out. */
+export async function onHiding(handler: () => void): Promise<UnlistenFn> {
+	if (!inTauri) return () => {};
+	return listen('popover-hiding', () => handler());
+}
+
 /** Fired by Rust each time the popover is shown. */
 export async function onShown(handler: (shown: Shown) => void): Promise<UnlistenFn> {
 	if (!inTauri) return () => {};

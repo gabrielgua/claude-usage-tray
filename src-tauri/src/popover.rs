@@ -3,6 +3,7 @@
 
 use crate::AppState;
 use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
@@ -15,6 +16,11 @@ pub const WIDTH: f64 = 368.0;
 const DEFAULT_ORIGIN_X: f64 = WIDTH - 48.0;
 /// Gap between the screen edge (or top bar) and the window, in logical px.
 const MARGIN: f64 = 2.0;
+/// Length of the page's fade-out before the window is actually hidden.
+const CLOSE_ANIMATION: Duration = Duration::from_millis(120);
+
+/// Bumped on every show, so a pending delayed hide knows it was cancelled.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -53,10 +59,13 @@ pub fn toggle(app: &AppHandle, view: View) {
 
 pub fn show(app: &AppHandle, view: View) {
 	let Some(window) = window(app) else { return };
+	GENERATION.fetch_add(1, Ordering::SeqCst);
 	let origin_x = place(app, &window).unwrap_or(DEFAULT_ORIGIN_X);
+	// Tell the page first; it starts the opening animation on its first frame
+	// drawn after the window is mapped (WebKit doesn't draw hidden windows).
+	let _ = app.emit("popover-shown", Shown { view, origin_x });
 	let _ = window.show();
 	let _ = window.set_focus();
-	let _ = app.emit("popover-shown", Shown { view, origin_x });
 
 	// Refresh on open when the data is more than 30s old.
 	let state = app.state::<Arc<AppState>>();
@@ -66,13 +75,21 @@ pub fn show(app: &AppHandle, view: View) {
 	}
 }
 
+/// Fades the page out, then hides the window (unless it was shown again meanwhile).
 pub fn hide(app: &AppHandle) {
-	if let Some(window) = window(app) {
-		if window.is_visible().unwrap_or(false) {
-			let _ = window.hide();
-			*app.state::<Arc<AppState>>().last_hidden.lock().unwrap() = Some(Instant::now());
-		}
+	let Some(window) = window(app) else { return };
+	if !window.is_visible().unwrap_or(false) {
+		return;
 	}
+	*app.state::<Arc<AppState>>().last_hidden.lock().unwrap() = Some(Instant::now());
+	let _ = app.emit("popover-hiding", ());
+	let generation = GENERATION.load(Ordering::SeqCst);
+	std::thread::spawn(move || {
+		std::thread::sleep(CLOSE_ANIMATION);
+		if GENERATION.load(Ordering::SeqCst) == generation {
+			let _ = window.hide();
+		}
+	});
 }
 
 /// Remembers the horizontal centre of the button that opened the popover
