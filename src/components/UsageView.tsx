@@ -109,7 +109,7 @@ function StatusLine({ snapshot }: { snapshot: Snapshot }) {
 			? 'Login token expired · open Claude Code to refresh'
 			: snapshot.status === 'offline'
 				? "Couldn't reach Anthropic · showing last data"
-				: snapshot.status === 'error'
+				: snapshot.status === 'error' || snapshot.status === 'limited'
 					? (snapshot.message ?? 'Something went wrong')
 					: null;
 	if (!text) return null;

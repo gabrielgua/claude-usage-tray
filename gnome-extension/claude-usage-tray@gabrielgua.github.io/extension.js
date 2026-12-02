@@ -3,10 +3,12 @@
 // Ubuntu's tray extension only forwards double clicks to tray apps (a single
 // click opens their menu). This draws the same ring + label as a native
 // top-bar button instead: left click toggles the app's popover, right click
-// opens a small menu, middle click refreshes. The button only exists while
+// opens a small menu, middle click refreshes, and hovering shows a small
+// peek card with the session and the week. The button only exists while
 // the app is running; the app hides its own tray icon while we're registered.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
@@ -40,6 +42,93 @@ const CYAN = [0x22 / 255, 0xd3 / 255, 0xee / 255];
 const AMBER = [0xfb / 255, 0xbf / 255, 0x24 / 255];
 const RED = [0xf8 / 255, 0x71 / 255, 0x71 / 255];
 
+const PEEK_DELAY_MS = 300;
+const BAR_WIDTH = 200;
+
+/** "13:50" today, "Tue 16:00" on another day. */
+function formatReset(iso) {
+	if (!iso)
+		return '';
+	const time = GLib.DateTime.new_from_iso8601(iso, null)?.to_local();
+	if (!time)
+		return '';
+	const now = GLib.DateTime.new_now_local();
+	const sameDay = time.get_year() === now.get_year() && time.get_day_of_year() === now.get_day_of_year();
+	return `resets ${time.format(sameDay ? '%H:%M' : '%a %H:%M')}`;
+}
+
+function levelOf(percent) {
+	if (percent >= 90)
+		return 'red';
+	if (percent >= 75)
+		return 'amber';
+	return 'calm';
+}
+
+/** Small card under the button on hover: session and week at a glance. */
+const PeekCard = GObject.registerClass(
+class PeekCard extends St.BoxLayout {
+	_init() {
+		super._init({style_class: 'claude-usage-peek', vertical: true, reactive: false, opacity: 0, visible: false});
+		this._session = this._addRow('Session', 'session');
+		this._week = this._addRow('Week', 'week');
+		this._note = new St.Label({style_class: 'claude-usage-peek-note', visible: false});
+		this.add_child(this._note);
+	}
+
+	_addRow(title, kind) {
+		const header = new St.BoxLayout({style_class: 'claude-usage-peek-row'});
+		header.add_child(new St.Label({text: title, style_class: 'claude-usage-peek-title', x_expand: true}));
+		const value = new St.Label({style_class: 'claude-usage-peek-value'});
+		header.add_child(value);
+		const track = new St.Widget({style_class: 'claude-usage-bar', style: `width: ${BAR_WIDTH}px;`});
+		const fill = new St.Widget({style_class: `claude-usage-fill ${kind}`});
+		track.add_child(fill);
+		this.add_child(header);
+		this.add_child(track);
+		return {header, value, track, fill, kind};
+	}
+
+	update(state) {
+		for (const [row, limit] of [[this._session, state.session], [this._week, state.week]]) {
+			row.header.visible = row.track.visible = !!limit;
+			if (!limit)
+				continue;
+			const percent = Math.max(0, Math.min(100, limit.utilization));
+			const reset = formatReset(limit.resetsAt);
+			row.value.text = `${Math.round(percent)}%${reset ? ` · ${reset}` : ''}`;
+			const level = levelOf(percent);
+			row.fill.style_class = `claude-usage-fill ${level === 'calm' ? row.kind : level}`;
+			const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+			row.fill.set_width(Math.round(BAR_WIDTH * scale * percent / 100));
+		}
+		this._note.text = state.note ?? '';
+		this._note.visible = !!state.note;
+	}
+
+	showUnder(button) {
+		const [bx, by] = button.get_transformed_position();
+		const [bw, bh] = button.get_transformed_size();
+		this.visible = true;
+		const [, width] = this.get_preferred_width(-1);
+		const monitor = Main.layoutManager.findMonitorForActor(button) ?? Main.layoutManager.primaryMonitor;
+		const x = Math.max(monitor.x + 6, Math.min(bx + bw / 2 - width / 2, monitor.x + monitor.width - width - 6));
+		this.set_position(Math.round(x), Math.round(by + bh + 6));
+		this.translation_y = -4;
+		this.ease({opacity: 255, translation_y: 0, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+	}
+
+	hideNow() {
+		this.remove_all_transitions();
+		this.ease({
+			opacity: 0, duration: 100, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+			onComplete: () => {
+				this.visible = false;
+			},
+		});
+	}
+});
+
 const UsageButton = GObject.registerClass(
 class UsageButton extends PanelMenu.Button {
 	_init(proxy) {
@@ -62,15 +151,62 @@ class UsageButton extends PanelMenu.Button {
 		this.menu.addAction('Settings…', () => this._call('ShowSettingsAsync', this._centerX()));
 		this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 		this.menu.addAction('Quit', () => this._call('QuitAsync'));
+
+		this._peek = new PeekCard();
+		Main.layoutManager.addTopChrome(this._peek, {affectsInputRegion: false});
+		this.connect('notify::hover', () => this._onHover());
+		this.menu.connect('open-state-changed', (_menu, open) => {
+			if (open)
+				this._hidePeek();
+		});
+		this.connect('destroy', () => {
+			this._cancelPeekTimer();
+			Main.layoutManager.removeChrome(this._peek);
+			this._peek.destroy();
+		});
+	}
+
+	_onHover() {
+		this._cancelPeekTimer();
+		if (!this.hover) {
+			// A click hides the peek until the pointer leaves the button.
+			this._peekSuppressed = false;
+			this._hidePeek();
+			return;
+		}
+		if (this.menu.isOpen || this._peekSuppressed)
+			return;
+		this._peekTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PEEK_DELAY_MS, () => {
+			this._peekTimer = 0;
+			this._peek.update(this._state);
+			this._peek.showUnder(this);
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	_cancelPeekTimer() {
+		if (this._peekTimer) {
+			GLib.source_remove(this._peekTimer);
+			this._peekTimer = 0;
+		}
+	}
+
+	_hidePeek() {
+		this._cancelPeekTimer();
+		if (this._peek.visible)
+			this._peek.hideNow();
 	}
 
 	vfunc_button_press_event(event) {
 		switch (event.get_button()) {
 		case Clutter.BUTTON_PRIMARY:
+			this._peekSuppressed = true;
+			this._hidePeek();
 			this.menu.close();
 			this._call('ToggleAsync', this._centerX());
 			return Clutter.EVENT_STOP;
 		case Clutter.BUTTON_SECONDARY:
+			this._peekSuppressed = true;
 			this.menu.toggle();
 			return Clutter.EVENT_STOP;
 		case Clutter.BUTTON_MIDDLE:
@@ -93,6 +229,8 @@ class UsageButton extends PanelMenu.Button {
 		this._state = state;
 		this._label.text = state.label;
 		this._ring.queue_repaint();
+		if (this._peek.visible)
+			this._peek.update(state);
 	}
 
 	_centerX() {

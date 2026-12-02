@@ -88,14 +88,14 @@ fn capitalize(word: &str) -> String {
 	chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Limit {
 	pub utilization: f64,
 	pub resets_at: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtraUsage {
 	pub enabled: bool,
@@ -147,6 +147,8 @@ pub enum FetchError {
 	Unauthorized,
 	/// No connection, DNS failure, timeout.
 	Offline(String),
+	/// 429: too many requests (the endpoint sends `retry-after: 0`, so we back off ourselves).
+	RateLimited,
 	Other(String),
 }
 
@@ -169,6 +171,9 @@ pub async fn fetch_usage(client: &reqwest::Client, token: &str) -> Result<Usage,
 	let status = response.status();
 	if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
 		return Err(FetchError::Unauthorized);
+	}
+	if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+		return Err(FetchError::RateLimited);
 	}
 	if !status.is_success() {
 		return Err(FetchError::Other(format!("usage endpoint returned {status}")));

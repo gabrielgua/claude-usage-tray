@@ -5,6 +5,7 @@
 //! as a native top-bar button and calls into the app here. While it is
 //! registered, the StatusNotifierItem goes Passive so only one ring shows.
 
+use crate::claude::Limit;
 use crate::{popover, AppState};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
@@ -24,6 +25,10 @@ pub struct IndicatorState {
 	pub label: String,
 	/// "calm", "amber", "red" or "unknown".
 	pub level: &'static str,
+	/// For the hover card: last known limits (even when stale) and a status note.
+	pub session: Option<Limit>,
+	pub week: Option<Limit>,
+	pub note: Option<String>,
 }
 
 struct Service {

@@ -22,8 +22,8 @@ export function mockSnapshot(): Snapshot {
 	const week = { calm: 31, amber: 31, red: 93, expired: 31, offline: 31 }[state] ?? 31;
 	const resetIn = { calm: 108, amber: 42, red: 9 }[state] ?? 108;
 	return {
-		status: state === 'expired' ? 'expired' : state === 'offline' ? 'offline' : 'ok',
-		message: null,
+		status: state === 'expired' ? 'expired' : state === 'offline' ? 'offline' : state === 'limited' ? 'limited' : 'ok',
+		message: state === 'limited' ? 'Usage checks are rate-limited · retrying at 14:32' : null,
 		plan: 'Team · Max 5x',
 		session: { utilization: session, resetsAt: inMinutes(resetIn) },
 		week: { utilization: week, resetsAt: inMinutes(60 * 24 * 5 + 230) },

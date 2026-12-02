@@ -7,3 +7,67 @@
 	font-feature-settings: "tnum";
 	padding-left: 5px;
 }
+
+/* Hover peek card */
+.claude-usage-peek {
+	background-color: rgba(0, 0, 0, 0.94);
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 14px;
+	padding: 12px 14px 13px;
+	spacing: 5px;
+	box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+.claude-usage-peek-row {
+	spacing: 16px;
+}
+
+.claude-usage-peek-title {
+	color: #fafafa;
+	font-weight: bold;
+	font-size: 9.5pt;
+}
+
+.claude-usage-peek-value {
+	color: #a1a1aa;
+	font-size: 9pt;
+	font-feature-settings: "tnum";
+}
+
+.claude-usage-bar {
+	height: 5px;
+	border-radius: 3px;
+	background-color: rgba(255, 255, 255, 0.08);
+	margin-bottom: 5px;
+}
+
+.claude-usage-fill {
+	height: 5px;
+	border-radius: 3px;
+}
+
+.claude-usage-fill.session {
+	background-gradient-direction: horizontal;
+	background-gradient-start: #2dd4bf;
+	background-gradient-end: #22d3ee;
+}
+
+.claude-usage-fill.week {
+	background-gradient-direction: horizontal;
+	background-gradient-start: #818cf8;
+	background-gradient-end: #c084fc;
+}
+
+.claude-usage-fill.amber {
+	background-color: #fbbf24;
+}
+
+.claude-usage-fill.red {
+	background-color: #f87171;
+}
+
+.claude-usage-peek-note {
+	color: #fbbf24;
+	font-size: 8.5pt;
+	padding-top: 2px;
+}

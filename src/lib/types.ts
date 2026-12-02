@@ -26,7 +26,7 @@ export interface TokenStats {
 	days: TokenDay[];
 }
 
-export type Status = 'loading' | 'ok' | 'expired' | 'offline' | 'error';
+export type Status = 'loading' | 'ok' | 'expired' | 'offline' | 'limited' | 'error';
 
 export interface Snapshot {
 	status: Status;
