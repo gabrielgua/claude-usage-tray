@@ -66,8 +66,9 @@ pub fn hide(app: &AppHandle) {
 pub fn set_height(app: &AppHandle, height: f64) {
 	let Some(window) = window(app) else { return };
 	let height = height.clamp(120.0, 900.0);
+	log::debug!("popover height {height}");
 	*app.state::<Arc<AppState>>().popover_height.lock().unwrap() = height;
-	let _ = window.set_size(LogicalSize::new(WIDTH, height));
+	resize(&window, height);
 	if window.is_visible().unwrap_or(false) {
 		place(app, &window);
 	}
@@ -80,8 +81,16 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
 	let scale = monitor.scale_factor();
 	let area = monitor.work_area();
 	let height = *app.state::<Arc<AppState>>().popover_height.lock().unwrap();
-	let _ = window.set_size(LogicalSize::new(WIDTH, height));
+	resize(&window, height);
 	let x = area.position.x + area.size.width as i32 - ((WIDTH + MARGIN) * scale) as i32;
 	let y = area.position.y + (MARGIN * scale) as i32;
 	let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+/// The window stays "resizable" so GTK accepts new sizes; min = max pins it.
+fn resize(window: &WebviewWindow, height: f64) {
+	let size = LogicalSize::new(WIDTH, height);
+	let _ = window.set_min_size(Some(size));
+	let _ = window.set_max_size(Some(size));
+	let _ = window.set_size(size);
 }
