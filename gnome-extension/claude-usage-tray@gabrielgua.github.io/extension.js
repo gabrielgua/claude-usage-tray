@@ -26,6 +26,7 @@ const AppProxy = Gio.DBusProxy.makeProxyWrapper(`
 <node>
 	<interface name="io.github.gabrielgua.ClaudeUsageTray">
 		<method name="Toggle"><arg type="i" direction="in" name="x"/></method>
+		<method name="Hide"/>
 		<method name="ShowSettings"><arg type="i" direction="in" name="x"/></method>
 		<method name="Refresh"/>
 		<method name="Quit"/>
@@ -44,6 +45,8 @@ const AMBER = [0xfb / 255, 0xbf / 255, 0x24 / 255];
 const RED = [0xf8 / 255, 0x71 / 255, 0x71 / 255];
 
 const PEEK_DELAY_MS = 300;
+/** The popover's X11 WM_CLASS (or Wayland app id), to find its window. */
+const POPOVER_CLASS = 'claude-usage-tray';
 const BAR_WIDTH = 200;
 
 /** "13:50" today, "Tue 16:00" on another day. */
@@ -170,6 +173,7 @@ class UsageButton extends PanelMenu.Button {
 		});
 		this.connect('destroy', () => {
 			this._cancelPeekTimer();
+			this._stopWatchingPopover();
 			Main.layoutManager.removeChrome(this._peek);
 			this._peek.destroy();
 		});
@@ -216,6 +220,8 @@ class UsageButton extends PanelMenu.Button {
 			return Clutter.EVENT_STOP;
 		case Clutter.BUTTON_SECONDARY:
 			this._peekSuppressed = true;
+			if (this._popoverOpen)
+				this._call('HideAsync');
 			this.menu.toggle();
 			return Clutter.EVENT_STOP;
 		case Clutter.BUTTON_MIDDLE:
@@ -234,11 +240,70 @@ class UsageButton extends PanelMenu.Button {
 		return Clutter.EVENT_PROPAGATE;
 	}
 
-	/** No hover card while the app's popover is open: it shows the same data. */
+	/**
+	 * While the popover is open: no hover card (it shows the same data), and
+	 * the shell gives the popover focus and closes it on any click outside.
+	 * The app can't do either reliably itself: GNOME's focus-stealing
+	 * prevention often refuses focus to a window opened right after a click
+	 * in the top bar, and without focus the app never sees a click outside.
+	 */
 	setPopoverOpen(open) {
 		this._popoverOpen = open;
-		if (open)
-			this._hidePeek();
+		this._stopWatchingPopover();
+		if (!open)
+			return;
+		this._hidePeek();
+		this._captureId = global.stage.connect('captured-event', (_stage, event) => this._onStageEvent(event));
+		// The window maps a moment after the signal: activate it once it's there.
+		let tries = 0;
+		this._focusTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
+			const window = this._popoverWindow();
+			if (window) {
+				Main.activateWindow(window);
+			} else if (++tries < 30) {
+				return GLib.SOURCE_CONTINUE;
+			}
+			this._focusTimer = 0;
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	_stopWatchingPopover() {
+		if (this._captureId) {
+			global.stage.disconnect(this._captureId);
+			this._captureId = 0;
+		}
+		if (this._focusTimer) {
+			GLib.source_remove(this._focusTimer);
+			this._focusTimer = 0;
+		}
+	}
+
+	_popoverWindow() {
+		return global.get_window_actors()
+			.map(actor => actor.meta_window)
+			.find(window => {
+				const id = (window.get_wm_class() ?? window.get_gtk_application_id() ?? '').toLowerCase();
+				return id.endsWith(POPOVER_CLASS) && window.showing_on_its_workspace();
+			}) ?? null;
+	}
+
+	_onStageEvent(event) {
+		const type = event.type();
+		if (type !== Clutter.EventType.BUTTON_PRESS && type !== Clutter.EventType.TOUCH_BEGIN)
+			return Clutter.EVENT_PROPAGATE;
+		const [x, y] = event.get_coords();
+		const inside = (rx, ry, rw, rh) => x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+		// Our own button toggles the popover itself.
+		const [bx, by] = this.get_transformed_position();
+		const [bw, bh] = this.get_transformed_size();
+		if (inside(bx, by, bw, bh))
+			return Clutter.EVENT_PROPAGATE;
+		const rect = this._popoverWindow()?.get_frame_rect();
+		if (rect && inside(rect.x, rect.y, rect.width, rect.height))
+			return Clutter.EVENT_PROPAGATE;
+		this._call('HideAsync');
+		return Clutter.EVENT_PROPAGATE;
 	}
 
 	setState(state) {

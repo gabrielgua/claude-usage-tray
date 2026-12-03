@@ -57,6 +57,8 @@ WAYLAND_DISPLAY=ext-test GDK_BACKEND=wayland RUST_LOG=claude_usage_tray=debug "$
 app=$!
 sleep 6
 ev() { gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "const b = Main.panel.statusArea['$UUID']; $1"; }
+# Just the value: gdbus prints (true, '"value"').
+val() { ev "$1" | sed -E "s/^\(true, '\"?//; s/\"?'\)\$//"; }
 shot() { gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell/Screenshot --method org.gnome.Shell.Screenshot.ScreenshotArea 880 0 400 200 false "$OUT/$1" >/dev/null; }
 state=$(gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.GetExtensionInfo "$UUID" | grep -o "'state': <[^>]*>")
 echo "extension      $state (1 = active)"
@@ -72,13 +74,28 @@ echo "hover card     $(ev '[b._peek.visible, b._peek.opacity].join(" | ")') (exp
 shot hover.png
 point "640, 400"
 sleep 0.5
-ev 'b._call("ToggleAsync", b._centerX()); "ok"' >/dev/null
+click() {
+	point "$1"
+	ev "const {Clutter} = imports.gi; const t = imports.gi.GLib.get_monotonic_time(); testPointer.notify_button(t, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED); testPointer.notify_button(t + 50000, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED); 'ok'" >/dev/null
+}
+is_open() { val 'String(!!b._popoverOpen)'; }
+focused='(global.display.focus_window?.get_wm_class() ?? global.display.focus_window?.get_gtk_application_id() ?? "none")'
+click "$over"
 sleep 1.5
-echo "popover open   $(ev 'String(b._popoverOpen)') (expect true)"
-point "$over"
-sleep 0.8
-echo "hover, open    $(ev 'String(b._peek.visible)') (expect false)"
+echo "click button   open: $(is_open), focus: $(val "$focused") (expect true, claude-usage-tray)"
+echo "hover, open    $(val 'String(b._peek.visible)') (expect false)"
 shot hover-open.png
+click "$(val 'const r = b._popoverWindow().get_frame_rect(); [r.x + r.width / 2, r.y + 60].join(", ")')"
+sleep 0.8
+echo "click inside   open: $(is_open) (expect true)"
+click "40, 690"
+sleep 0.8
+echo "click desktop  open: $(is_open) (expect false)"
+click "$over"
+sleep 1.5
+click "300, $(val 'String(Math.round(Main.panel.height / 2))')"
+sleep 0.8
+echo "click top bar  open: $(is_open) (expect false)"
 grep -q "companion extension registered" "$T/app.log" && echo "app            extension registered" || echo "app            extension NOT registered"
 grep -q "popover height" "$T/app.log" && echo "click          popover opened" || echo "click          popover did NOT open"
 kill $app $shell 2>/dev/null

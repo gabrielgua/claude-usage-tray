@@ -44,6 +44,11 @@ impl Service {
 		popover::toggle(&self.app, popover::View::Usage);
 	}
 
+	/// Closes the popover (the extension calls this on a click outside it).
+	fn hide(&self) {
+		popover::hide(&self.app);
+	}
+
 	fn show_settings(&self, x: i32) {
 		popover::set_anchor(&self.app, x);
 		popover::show(&self.app, popover::View::Settings);
