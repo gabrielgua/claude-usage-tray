@@ -3,14 +3,14 @@ name: release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    # The oldest supported Ubuntu, so the binary runs on 22.04 and everything newer.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -44,3 +44,11 @@ jobs:
           releaseName: claude-usage-tray ${{ github.ref_name }}
           releaseDraft: true
           prerelease: false
+
+      # The tarball get.sh installs: app + GNOME extension + install.sh, no sudo.
+      - name: Upload the get.sh tarball
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scripts/package.sh
+          gh release upload "${{ github.ref_name }}" release/claude-usage-tray-x86_64-linux.tar.gz --clobber

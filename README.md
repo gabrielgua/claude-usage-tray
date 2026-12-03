@@ -51,21 +51,32 @@ It shows the same numbers as `/usage` in Claude Code.
 
 ## Install
 
-From source (needs Docker and Node, no sudo). This installs the app and the
-GNOME extension under `~/.local`:
+One line, no sudo. It installs the latest release (the app and the GNOME
+extension) under `~/.local` and starts it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gabrielgua/claude-usage-tray/main/get.sh | sh
+```
+
+Then log out and back in once so GNOME loads the extension. Run the same
+line again to update. To uninstall:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gabrielgua/claude-usage-tray/main/get.sh | sh -s -- --uninstall
+```
+
+From source instead (needs Docker and Node, still no sudo):
 
 ```sh
 git clone https://github.com/gabrielgua/claude-usage-tray && cd claude-usage-tray
 npm install
-scripts/build.sh && scripts/install.sh
+scripts/build.sh && scripts/install.sh   # scripts/install.sh --uninstall to remove
 ```
 
-Then log out and back in once so GNOME loads the extension.
-
-Prebuilt `.deb` and AppImage files are published on the
-[releases](https://github.com/gabrielgua/claude-usage-tray/releases) page.
-They include only the app (tray icon, double-click to open). To get single-click
-opening, copy `gnome-extension/claude-usage-tray@gabrielgua.github.io` to
+Each [release](https://github.com/gabrielgua/claude-usage-tray/releases) also
+has a `.deb` and an AppImage. Those contain only the app (tray icon,
+double-click to open). For single-click opening, also copy
+`gnome-extension/claude-usage-tray@gabrielgua.github.io` to
 `~/.local/share/gnome-shell/extensions/` and enable it.
 
 ## Develop
@@ -79,6 +90,7 @@ npm run dev               # popover in the browser with mock data
                           # (?state=calm|amber|red|expired|offline)
 scripts/build.sh          # release binary, built in Docker
 scripts/build.sh test     # Rust unit tests
+scripts/package.sh        # release tarball for get.sh, in release/
 scripts/test-extension.sh # GNOME extension in a headless GNOME Shell (no logout);
                           # screenshots in .tmp/ext-test/
 ```
