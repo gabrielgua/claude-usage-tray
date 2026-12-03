@@ -42,5 +42,13 @@ fi
 # Restart so autostart points at the installed binary.
 pkill -x claude-usage-tr 2>/dev/null || true
 sleep 1
-setsid nohup "$HOME/.local/bin/claude-usage-tray" >/dev/null 2>&1 &
+# Start it in its own systemd scope (like apps launched from GNOME), so it
+# outlives this shell and whatever terminal or tool ran the installer.
+if command -v systemd-run >/dev/null && systemd-run --user --scope --quiet --collect \
+	--unit="app-claude-usage-tray-$(date +%s)" -- true 2>/dev/null; then
+	systemd-run --user --scope --quiet --collect --unit="app-claude-usage-tray-$(date +%s%N)" \
+		-- "$HOME/.local/bin/claude-usage-tray" >/dev/null 2>&1 &
+else
+	setsid nohup "$HOME/.local/bin/claude-usage-tray" >/dev/null 2>&1 &
+fi
 echo "installed to ~/.local/bin/claude-usage-tray and started"
